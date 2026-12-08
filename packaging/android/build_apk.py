@@ -323,6 +323,26 @@ def assets(out, abi=None):
     zip_folder(HERE.parent / "lowbudget" / "pack", folder / "lowbudget.zip")
     zip_folder(HERE.parent / "shaderpacks" / "starling-visuals", folder / "StarlingVisuals.zip")
     shutil.copyfile(folder / "StarlingVisuals.zip", out / "StarlingVisuals.zip")
+    # Ship the Java 25 runtime the preparer needs, so preparing the game files needs no
+    # internet: the app unpacks jre25.tar.xz from its own assets.
+    jre_src = Path(os.environ.get("STARLING_JRE", Path(__file__).resolve().parents[2] / "packaging" / "android" / "jre25.tar.xz"))
+    if jre_src.is_file():
+        shutil.copyfile(jre_src, folder / "jre25.tar.xz")
+    else:
+        log = out / "jre-missing"
+        log.write_text("jre25.tar.xz not found at " + str(jre_src))
+    # Ship the Bedrock touch/control textures the game draws its controls with, so the first
+    # launch needs no internet: the app unpacks bedrock-assets.zip from its own assets.
+    bedrock_src = Path(__file__).resolve().parents[2] / "packaging" / "android" / "bedrock-assets.zip"
+    if bedrock_src.is_file():
+        shutil.copyfile(bedrock_src, folder / "bedrock-assets.zip")
+    else:
+        log = out / "bedrock-assets-missing"
+        log.write_text("bedrock-assets.zip not found at " + str(bedrock_src))
+    game_files_raw = os.environ.get("STARLING_GAME_FILES", "").strip()
+    game_files = Path(game_files_raw) if game_files_raw else None
+    if game_files is not None and game_files.is_dir():
+        zip_folder(game_files, folder / "game-files.zip")
     return folder
 
 

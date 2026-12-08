@@ -1356,22 +1356,46 @@ pub fn forget_prepared() {
     lock_prepared(&PREPARED).0.clear();
 }
 
+const PREPARED_CACHE_FILE: &str = ".prepared-cache";
+
+fn manifest_stamp(manifest: &Path) -> Option<String> {
+    let meta = fs::metadata(manifest).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    Some(format!("{}:{mtime}", meta.len()))
+}
+
 /// Whether the prepared folder `resources` is usable: its manifest is a JSON
 /// document and no top-level table a killed preparation or an interrupted
 /// copy left empty. Such a folder used to count as prepared, so Play started
 /// the game on it and the loader crashed on the empty file.
 fn prepared_at(resources: &Path) -> bool {
-    if read_json(&resources.join(RESOURCES_MANIFEST)).is_none() {
+    let manifest = resources.join(RESOURCES_MANIFEST);
+    let Some(stamp) = manifest_stamp(&manifest) else {
+        return false;
+    };
+    let cache_file = resources.join(PREPARED_CACHE_FILE);
+    if fs::read_to_string(&cache_file).is_ok_and(|cached| cached == stamp) {
+        return true;
+    }
+    if read_json(&manifest).is_none() {
         return false;
     }
     let Ok(entries) = fs::read_dir(resources) else {
         return false;
     };
-    entries.flatten().all(|entry| {
+    let valid = entries.flatten().all(|entry| {
         let path = entry.path();
         path.extension() != Some(std::ffi::OsStr::new("json"))
             || fs::metadata(&path).is_ok_and(|meta| meta.len() > 0)
-    })
+    });
+    if valid {
+        let _ = fs::write(&cache_file, stamp);
+    }
+    valid
 }
 
 /// Whether a version's resources hold Minecraft's sounds, which `sounds` copies from the player's own
@@ -1613,7 +1637,7 @@ pub(crate) fn copy_dir_except(from: &Path, to: &Path, skip: Option<&Path>) -> st
 fn reuse_prepared(versions: &Path, tag: &str) -> Option<String> {
     let target = versions.join(tag);
     let to = resources_at(&target);
-    if to.join(RESOURCES_MANIFEST).exists() {
+    if prepared_at(&to) {
         return None;
     }
     let version = game_version_at(&target);
@@ -1638,7 +1662,7 @@ fn reuse_prepared(versions: &Path, tag: &str) -> Option<String> {
         // Without the data file: it names its own root, so the copy could not use it.
         let data_file = from.join(prepared_files::FILE_NAME);
         let copied = copy_dir_except(&from, &partial, Some(&data_file)).and_then(|_| {
-            if to.join(RESOURCES_MANIFEST).exists() {
+            if prepared_at(&to) {
                 return Ok(false); // Prepared meanwhile, by another copy or the player.
             }
             let _ = fs::remove_dir_all(&to);
