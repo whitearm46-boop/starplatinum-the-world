@@ -1,3 +1,4 @@
+# starplatinum-the-world: android workflow
 name: android
 # All four Starling APKs, on GitHub's runners: branch pushes and pull requests build each ABI and keep it
 # as an artifact, signed with the debug key in STARLING_DEBUG_KEYSTORE_BASE64 so one installs over another (a
